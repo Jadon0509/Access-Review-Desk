@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Access Review Desk • Harshit Singh Jadon</title>
+<style>
+*{box-sizing:border-box}
+body{margin:auto;background:#0b1019;color:#eef3ff;font:16px/1.55 system-ui;max-width:1160px;padding:4vw}
+header,footer,.line{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header,footer{font:13px monospace;padding:20px 0;color:#aab9ce}
+header{border-bottom:1px solid #324052}
+a,small,b,strong{color:#a9baff}
+small{font:600 12px monospace;letter-spacing:2px}
+h1{font-size:clamp(36px,6vw,68px);letter-spacing:-.05em;margin:5px 0;line-height:1.13}
+h2{font-size:18px;margin:0 0 12px}
+p{color:#bdcbe0;margin:8px 0 20px;max-width:68ch}
+main{padding:40px 0 25px}
+section{display:grid;grid-template-columns:2fr 3fr;gap:18px}
+article,aside{border:1px solid #2b394e;border-radius:18px;padding:22px;background:#121c2a;min-width:0;overflow-wrap:anywhere}
+aside{margin-top:18px;background:transparent}
+textarea{width:100%;height:245px;background:#090f19;color:#e0ebff;padding:13px;font:14px/1.55 monospace;resize:vertical;border:1px solid #435167;border-radius:9px}
+button{font:600 14px system-ui;background:#a9baff;color:#0b1019;border:0;cursor:pointer;border-radius:9px;padding:12px 16px}
+button+button,footer button{background:#25344a;color:white}
+button:hover{filter:brightness(1.2)}
+.line{margin-top:14px;font:14px monospace}
+meter{width:100%;height:12px;appearance:none;background:#25344a;border:0;border-radius:8px}
+meter::-webkit-meter-bar{background:#25344a;border:0}
+meter::-webkit-meter-optimum-value{background:#a9baff}
+meter::-moz-meter-bar{background:#a9baff}
+strong{font-size:26px;line-height:1.25;display:block;margin-bottom:15px}
+#output{max-height:520px;overflow:auto}
+@media(max-width:760px){section{grid-template-columns:1fr}article{padding:16px}textarea{height:180px}}
+</style>
+<header><a href="https://github.com/Jadon0509">HSJ / ENGINEERING LAB</a><span>LOCAL ONLY · 7 / 10</span></header>
+<main><small>IDENTITY GOVERNANCE</small><h1>Access Review Desk</h1><p>Compare assigned permissions with role policies and identify missing or excess grants.</p></main>
+<section><article><h2><label for="data">Input workspace</label></h2><p>Policy rows use role | permissions. Add a line containing --- then user | role | permissions. Separate permissions with spaces.</p>
+<textarea id="data" spellcheck="false" maxlength="30000"></textarea>
+<div class="line"><button id="go">Run analysis ↗</button><button id="reset">Reset sample</button></div></article>
+<article><h2>Analysis</h2><div id="output" aria-live="polite"></div></article></section>
+<aside><h2>How to read the result</h2>Set differences expose extra and missing permissions. Unknown roles need manual review. Use one row per person. This offline model assumes a single role and direct grants. It does not modify any accounts.</aside>
+<footer><a href="https://www.linkedin.com/in/jadon-harshit-singh">Harshit Singh Jadon</a><button id="check">Run self-tests</button><span id="status" role="status"></span></footer>
+<script>
+'use strict';
+const sample = "analyst | read export\neditor | read write\nviewer | read\n---\nSam | viewer | read write\nAri | analyst | read\nDan | editor | write read\nLee | contractor | export";
+function requireValid(ok,message='Check the input format.'){
+  if(!ok) throw Error(message);
+}
+function number(s){
+  const n=Number(s);
+  requireValid(String(s).trim() && Number.isFinite(n) && Math.abs(n)<=1e9,'Enter finite numbers within ±1 billion.');
+  return n;
+}
+function numbers(s){return s.split(',').map(number)}
+function pct(n){return (100*n).toFixed(1)+'%'}
+function analyze(input){
+  requireValid(input.trim() && input.length<=30000,'Enter 1–30,000 characters.');
+  const lines=input.trim().split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
+
+  const sep=lines.indexOf('---'),policies=new Map(),users=new Set();
+  requireValid(sep>0 && sep<lines.length-1);
+  const grants=s=>new Set(s.split(/\s+/).filter(Boolean));
+  for(const row of lines.slice(0,sep)){
+    const p=row.split('|').map(x=>x.trim());
+    requireValid(p.length===2 && p[0] && !policies.has(p[0]));
+    policies.set(p[0],grants(p[1]));
+  }
+  let flagged=0;
+  const rows=lines.slice(sep+1).map(s=>{
+    const p=s.split('|').map(x=>x.trim());
+    const [name,role,list]=p;
+    requireValid(p.length===3 && name && role && !users.has(name));
+    users.add(name);
+    const want=policies.get(role),have=grants(list);
+    const issues=[];
+    if(!want) issues.push('Unknown role');
+    else{
+      for(const x of have)if(!want.has(x))issues.push('Extra '+x);
+      for(const x of want)if(!have.has(x))issues.push('Missing '+x);
+    }
+    if(issues.length)flagged++;
+    return [name+' / '+role,issues.join(' · ')||'Aligned'];
+  });
+  return [flagged+' to review',users.size+' accounts evaluated',rows];
+
+}
+const el=id=>document.getElementById(id);
+function show(){
+  const out=el('output');
+  out.replaceChildren();
+  function add(parent,tag,text){
+    const node=document.createElement(tag);
+    node.textContent=text;
+    parent.append(node);
+    return node;
+  }
+  try{
+    const [headline,note,rows]=analyze(el('data').value);
+    add(out,'strong',headline);
+    add(out,'p',note);
+    for(const [key,value,ratio] of rows){
+      const row=add(out,'div','');
+      row.className='line';
+      add(row,'span',key);
+      add(row,'b',value);
+      if(ratio!==undefined){
+        const bar=add(out,'meter','');
+        bar.setAttribute('aria-label',key);
+        bar.value=Math.max(0,Math.min(1,ratio));
+      }
+    }
+  }catch(e){out.replaceChildren(e.message)}
+}
+el('go').onclick=show;
+el('reset').onclick=()=>{el('data').value=sample;show()};
+el('check').onclick=()=>{
+  const cases=[["r|a\n---\nu|r|a", "0 to review"], ["r|a\n---\nu|r|b", "1 to review"], ["r|a", null]];
+  let count=0;
+  for(const [input,expected] of cases){
+    try{
+      const result=analyze(input);
+      if(expected!==null && result[0]===expected) count++;
+    }catch(e){if(expected===null) count++}
+  }
+  el('status').textContent=count+' / '+cases.length+' passed';
+};
+el('reset').click();
+</script></html>
